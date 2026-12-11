@@ -22,7 +22,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
   }
   const { email, username, password } = parsed.data;
-  if (await isReserved(username)) {
+  if ((await isReserved(username)) || (await (await getDb()).collection("profiles").findOne({ username }, { projection: { _id: 1 } }))) {
     return NextResponse.json({ error: "Username tidak tersedia" }, { status: 409 });
   }
 

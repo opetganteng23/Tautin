@@ -3,13 +3,16 @@ import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { requireAdmin } from "@/lib/session";
 import { bad, forbidden, oid } from "@/lib/api";
-import type { Plan } from "@/lib/types";
+import { applyPlanLimits } from "@/lib/plans";
+import { revalidateTrees } from "@/lib/trees";
+import type { Plan, User } from "@/lib/types";
 
 const schema = z.object({
   name: z.string().trim().min(1).max(40),
   priceMonthly: z.number().int().min(0),
   priceYearly: z.number().int().min(0),
   maxLinks: z.number().int().min(1).max(10000),
+  maxTrees: z.number().int().min(1).max(100),
   analyticsLevel: z.enum(["none", "basic", "full"]),
   allowedThemes: z.array(z.string()),
   removeBranding: z.boolean(),
@@ -46,6 +49,14 @@ export async function PUT(req: Request) {
   // Paket Free: harga tetap 0 dan tidak boleh dinonaktifkan (jadi tujuan penurunan akun).
   const data = cur.isFree ? { ...parsed.data, priceMonthly: 0, priceYearly: 0, isActive: true, trialDays: 0 } : parsed.data;
   await db.collection("plans").updateOne({ _id: id }, { $set: data });
+  // Batas berubah: terapkan ulang ke akun yang memakai paket ini (link/tree berlebih nonaktif, yang muat aktif lagi).
+  if (cur.maxLinks !== data.maxLinks || cur.maxTrees !== data.maxTrees) {
+    const filter = cur.isFree ? {} : { planId: id };
+    for await (const u of db.collection<User>("users").find(filter, { projection: { _id: 1 } })) {
+      await applyPlanLimits(u._id);
+      await revalidateTrees(u._id);
+    }
+  }
   return NextResponse.json({ ok: true });
 }
 

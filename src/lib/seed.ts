@@ -21,8 +21,8 @@ export async function ensureDefaults(db: Db) {
   const plans = db.collection("plans");
   if ((await plans.countDocuments()) === 0) {
     await plans.insertMany([
-      { name: "Free", priceMonthly: 0, priceYearly: 0, maxLinks: 5, analyticsLevel: "none", allowedThemes: [], removeBranding: false, trialDays: 0, isActive: true, isFree: true },
-      { name: "Pro", priceMonthly: 29000, priceYearly: 290000, maxLinks: 50, analyticsLevel: "full", allowedThemes: ["*"], removeBranding: true, trialDays: 7, isActive: true, isFree: false },
+      { name: "Free", priceMonthly: 0, priceYearly: 0, maxLinks: 5, maxTrees: 1, analyticsLevel: "none", allowedThemes: [], removeBranding: false, trialDays: 0, isActive: true, isFree: true },
+      { name: "Pro", priceMonthly: 29000, priceYearly: 290000, maxLinks: 50, maxTrees: 5, analyticsLevel: "full", allowedThemes: ["*"], removeBranding: true, trialDays: 7, isActive: true, isFree: false },
     ]);
   }
   const themes = db.collection("themes");

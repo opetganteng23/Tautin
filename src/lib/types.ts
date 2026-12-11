@@ -25,7 +25,10 @@ export interface Plan {
   name: string;
   priceMonthly: number;
   priceYearly: number;
+  /** Batas link aktif PER TREE. */
   maxLinks: number;
+  /** Batas jumlah tree (halaman) per akun. Paket lama tanpa field ini = 1. */
+  maxTrees?: number;
   analyticsLevel: "none" | "basic" | "full";
   /** id tema yang boleh dipakai; "*" = semua. Tema non-premium selalu boleh. */
   allowedThemes: string[];
@@ -56,9 +59,16 @@ export interface Theme {
   isPremium: boolean;
 }
 
+/** Satu "tree" = satu halaman publik /:username. Satu akun bisa punya beberapa. */
 export interface Profile {
   _id: ObjectId;
   userId: ObjectId;
+  username: string;
+  /** Tree utama memakai username akun dan tidak bisa dihapus. */
+  isPrimary: boolean;
+  /** Dinonaktifkan karena melebihi batas tree paket (tidak dihapus). */
+  disabledByPlan?: boolean;
+  createdAt?: Date;
   displayName: string;
   bio: string;
   avatarUrl: string;
@@ -70,6 +80,8 @@ export interface Profile {
 export interface LinkDoc {
   _id: ObjectId;
   userId: ObjectId;
+  /** Tree pemilik link. */
+  profileId: ObjectId;
   title: string;
   url: string;
   order: number;

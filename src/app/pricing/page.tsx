@@ -24,7 +24,8 @@ export default async function Pricing() {
               <p className="price">{idr(p.priceMonthly)}{p.priceMonthly > 0 && <small> / bulan</small>}</p>
               {p.priceYearly > 0 && <p className="sub">atau {idr(p.priceYearly)} / tahun</p>}
               <ul className="feat">
-                <li>Sampai {p.maxLinks} link aktif</li>
+                <li>{p.maxTrees > 1 ? `Sampai ${p.maxTrees} halaman (tree)` : "1 halaman (tree)"}</li>
+                <li>Sampai {p.maxLinks} link aktif per tree</li>
                 <li>{ANALYTICS[p.analyticsLevel]}</li>
                 <li>{p.allThemes ? "Semua tema, termasuk 3D premium" : "Tema dasar"}</li>
                 <li>{p.removeBranding ? "Tanpa label Tautin" : "Label “Dibuat dengan Tautin”"}</li>

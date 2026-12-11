@@ -2,20 +2,21 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { effectivePlan } from "@/lib/plans";
-import { ensureProfile } from "@/lib/profile";
+import { getTree } from "@/lib/trees";
 import { dayKey } from "@/lib/analytics";
-import { unauthorized } from "@/lib/api";
+import { bad, unauthorized } from "@/lib/api";
 import type { LinkDoc } from "@/lib/types";
 
 /** Kedalaman data mengikuti plan.analyticsLevel: none (total klik) < basic (7/30 hari) < full (sumber, perangkat, negara). */
-export async function GET() {
+export async function GET(req: Request) {
   const u = await getCurrentUser();
   if (!u) return unauthorized();
   const db = await getDb();
   const { plan } = await effectivePlan(u);
   const level = plan.analyticsLevel;
-  const profile = await ensureProfile(u);
-  const links = await db.collection<LinkDoc>("links").find({ userId: u._id }).sort({ clickCount: -1 }).toArray();
+  const profile = await getTree(u, req);
+  if (!profile) return bad("Tree tidak ditemukan", 404);
+  const links = await db.collection<LinkDoc>("links").find({ profileId: profile._id }).sort({ clickCount: -1 }).toArray();
   const perLink = links.filter((l) => l.type !== "header").map((l) => ({ id: l._id.toString(), title: l.title, clicks: l.clickCount }));
   const totalClicks = links.reduce((n, l) => n + l.clickCount, 0);
   if (level === "none") return NextResponse.json({ level, totalClicks, perLink });

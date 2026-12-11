@@ -4,21 +4,23 @@ import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { effectivePlan, themeAllowed } from "@/lib/plans";
-import { ensureProfile, overridesSchema, resolveTheme } from "@/lib/profile";
+import { overridesSchema, resolveTheme } from "@/lib/profile";
+import { getTree } from "@/lib/trees";
 import { checkUrl } from "@/lib/urlcheck";
 import { bad, oid, unauthorized } from "@/lib/api";
 import type { Theme } from "@/lib/types";
 
-export async function GET() {
+export async function GET(req: Request) {
   const u = await getCurrentUser();
   if (!u) return unauthorized();
   const db = await getDb();
-  const profile = await ensureProfile(u);
+  const profile = await getTree(u, req);
+  if (!profile) return bad("Tree tidak ditemukan", 404);
   const { plan } = await effectivePlan(u);
   const themes = await db.collection<Theme>("themes").find().sort({ isPremium: 1, _id: 1 }).toArray();
   const { theme, config } = await resolveTheme(profile, plan);
   return NextResponse.json({
-    username: u.username,
+    username: profile.username,
     displayName: profile.displayName,
     bio: profile.bio,
     avatarUrl: profile.avatarUrl,
@@ -43,6 +45,8 @@ export async function PUT(req: Request) {
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return bad(parsed.error.issues[0].message);
   const d = parsed.data;
+  const tree = await getTree(u, req);
+  if (!tree) return bad("Tree tidak ditemukan", 404);
 
   let avatarUrl = "";
   if (d.avatarUrl) {
@@ -60,11 +64,10 @@ export async function PUT(req: Request) {
     const { plan } = await effectivePlan(u);
     if (!themeAllowed(plan, theme)) return bad("Tema ini tidak tersedia di paket Anda", 403);
   }
-  await ensureProfile(u);
   await db.collection("profiles").updateOne(
-    { userId: u._id },
+    { _id: tree._id, userId: u._id },
     { $set: { displayName: d.displayName, bio: d.bio, avatarUrl, themeId, themeOverrides: d.themeOverrides } }
   );
-  revalidatePath(`/${u.username}`);
+  revalidatePath(`/${tree.username}`);
   return NextResponse.json({ ok: true });
 }

@@ -36,15 +36,15 @@ function Stats() {
   const { data } = useLoad<Record<string, number>>("/api/admin/stats");
   if (!data) return <p className="hint">Memuat…</p>;
   const items: [string, string, boolean?][] = [
-    ["users", "Total user"], ["paidUsers", "User berbayar aktif"], ["suspended", "User disuspend"], ["links", "Total link"], ["clicks", "Total klik"],
+    ["users", "Total user"], ["trees", "Total tree"], ["paidUsers", "User berbayar aktif"], ["suspended", "User disuspend"], ["links", "Total link"], ["clicks", "Total klik"],
     ["openReports", "Laporan terbuka"], ["blocked", "Domain terblokir"], ["pendingOrders", "Order pending"], ["revenue", "Pendapatan total", true], ["revenue30", "Pendapatan 30 hari", true],
   ];
   return <div className="stats">{items.map(([k, label, money]) => <div className="stat" key={k}><b>{money ? idr(data[k]) : data[k]}</b><span>{label}</span></div>)}</div>;
 }
 
 /* -------------------------------- User ------------------------------ */
-interface UserRow { id: string; email: string; username: string; role: string; status: string; emailVerified: boolean; plan: string; planExpiresAt: string | null; trialUsed: boolean; createdAt: string }
-interface PlanRow { id: string; name: string; priceMonthly: number; priceYearly: number; maxLinks: number; analyticsLevel: string; allowedThemes: string[]; removeBranding: boolean; trialDays: number; isActive: boolean; isFree: boolean }
+interface UserRow { id: string; email: string; username: string; role: string; status: string; emailVerified: boolean; plan: string; planExpiresAt: string | null; trialUsed: boolean; createdAt: string; trees?: { username: string; isPrimary: boolean; disabledByPlan: boolean }[] }
+interface PlanRow { id: string; name: string; priceMonthly: number; priceYearly: number; maxLinks: number; maxTrees?: number; analyticsLevel: string; allowedThemes: string[]; removeBranding: boolean; trialDays: number; isActive: boolean; isFree: boolean }
 interface ThemeRow { id: string; name: string; isPremium: boolean; config: Record<string, unknown> }
 
 function Users({ flash }: { flash: Flash }) {
@@ -56,12 +56,13 @@ function Users({ flash }: { flash: Flash }) {
   const act = (id: string, body: Record<string, unknown>, ok: string) => attempt(flash, () => api("/api/admin/users", "PATCH", { id, ...body }), ok, reload);
   return (
     <>
-      <input placeholder="Cari email atau username…" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 12 }} />
+      <input placeholder="Cari email, username, atau username tree…" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 12 }} />
       <div className="tbl-wrap"><table className="tbl">
         <thead><tr><th>User</th><th>Paket</th><th>Berakhir</th><th>Status</th><th>Aksi</th></tr></thead>
         <tbody>{(data ?? []).map((u) => (
           <tr key={u.id}>
-            <td><b>@{u.username}</b> {u.role === "admin" && <span className="badge">admin</span>}<br /><small>{u.email} {u.emailVerified ? "✓" : "(belum verifikasi)"}</small></td>
+            <td><b>@{u.username}</b> {u.role === "admin" && <span className="badge">admin</span>}<br /><small>{u.email} {u.emailVerified ? "✓" : "(belum verifikasi)"}</small>
+              {(u.trees ?? []).length > 1 && <><br /><small>Tree: {u.trees!.map((t, i) => <span key={t.username}>{i > 0 && ", "}<a href={`/${t.username}`} target="_blank" rel="noreferrer">@{t.username}</a>{t.disabledByPlan && " (nonaktif)"}</span>)}</small></>}</td>
             <td>{u.plan}</td><td>{fmtDate(u.planExpiresAt)}</td>
             <td><span className={`badge ${u.status === "active" ? "ok" : "bad"}`}>{u.status}</span></td>
             <td><div className="row">
@@ -92,7 +93,7 @@ function Users({ flash }: { flash: Flash }) {
 }
 
 /* ------------------------------- Paket ------------------------------ */
-const NEW_PLAN = { name: "", priceMonthly: 0, priceYearly: 0, maxLinks: 10, analyticsLevel: "basic", allowedThemes: [] as string[], removeBranding: false, trialDays: 0, isActive: true };
+const NEW_PLAN = { name: "", priceMonthly: 0, priceYearly: 0, maxLinks: 10, maxTrees: 1, analyticsLevel: "basic", allowedThemes: [] as string[], removeBranding: false, trialDays: 0, isActive: true };
 
 function Plans({ flash }: { flash: Flash }) {
   const { data, reload } = useLoad<PlanRow[]>("/api/admin/plans");
@@ -106,18 +107,18 @@ function Plans({ flash }: { flash: Flash }) {
     const { id, isFree: _free, ...body } = f; void _free;
     await attempt(flash, () => (id ? api("/api/admin/plans", "PUT", { id, ...body }) : api("/api/admin/plans", "POST", body)), "Paket disimpan", async () => { setF(null); await reload(); });
   }
-  const num = (k: "priceMonthly" | "priceYearly" | "maxLinks" | "trialDays") => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f!, [k]: Number(e.target.value) });
+  const num = (k: "priceMonthly" | "priceYearly" | "maxLinks" | "maxTrees" | "trialDays") => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f!, [k]: Number(e.target.value) });
 
   return (
     <>
       <div className="row" style={{ justifyContent: "space-between" }}><p className="hint">Semua batas fitur dibaca dari sini. Tidak ada angka batas di kode.</p><button className="sm" onClick={() => setF({ ...NEW_PLAN })}>+ Paket baru</button></div>
       <div className="tbl-wrap"><table className="tbl">
-        <thead><tr><th>Nama</th><th>Bulanan</th><th>Tahunan</th><th>Link</th><th>Analitik</th><th>Trial</th><th>Status</th><th /></tr></thead>
+        <thead><tr><th>Nama</th><th>Bulanan</th><th>Tahunan</th><th>Tree</th><th>Link/tree</th><th>Analitik</th><th>Trial</th><th>Status</th><th /></tr></thead>
         <tbody>{(data ?? []).map((p) => (
-          <tr key={p.id}><td><b>{p.name}</b> {p.isFree && <span className="badge">free</span>}</td><td>{idr(p.priceMonthly)}</td><td>{idr(p.priceYearly)}</td><td>{p.maxLinks}</td><td>{p.analyticsLevel}</td><td>{p.trialDays}h</td>
+          <tr key={p.id}><td><b>{p.name}</b> {p.isFree && <span className="badge">free</span>}</td><td>{idr(p.priceMonthly)}</td><td>{idr(p.priceYearly)}</td><td>{p.maxTrees ?? 1}</td><td>{p.maxLinks}</td><td>{p.analyticsLevel}</td><td>{p.trialDays}h</td>
             <td><span className={`badge ${p.isActive ? "ok" : "bad"}`}>{p.isActive ? "aktif" : "nonaktif"}</span></td>
             <td><div className="row">
-              <button className="sm ghost" onClick={() => setF({ ...p })}>Ubah</button>
+              <button className="sm ghost" onClick={() => setF({ ...p, maxTrees: p.maxTrees ?? 1 })}>Ubah</button>
               {!p.isFree && <button className="sm danger" onClick={() => confirm(`Hapus paket ${p.name}?`) && attempt(flash, () => api(`/api/admin/plans?id=${p.id}`, "DELETE"), "Paket dihapus", reload)}>Hapus</button>}
             </div></td></tr>
         ))}</tbody>
@@ -129,7 +130,8 @@ function Plans({ flash }: { flash: Flash }) {
             <label className="field">Nama<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></label>
             <label className="field">Harga bulanan (Rp)<input type="number" min={0} value={f.priceMonthly} onChange={num("priceMonthly")} disabled={f.isFree} /></label>
             <label className="field">Harga tahunan (Rp)<input type="number" min={0} value={f.priceYearly} onChange={num("priceYearly")} disabled={f.isFree} /></label>
-            <label className="field">Maks. link aktif<input type="number" min={1} value={f.maxLinks} onChange={num("maxLinks")} /></label>
+            <label className="field">Maks. tree (halaman) per akun<input type="number" min={1} max={100} value={f.maxTrees} onChange={num("maxTrees")} /></label>
+            <label className="field">Maks. link aktif per tree<input type="number" min={1} value={f.maxLinks} onChange={num("maxLinks")} /></label>
             <label className="field">Hari trial (0 = tanpa trial)<input type="number" min={0} value={f.trialDays} onChange={num("trialDays")} disabled={f.isFree} /></label>
             <label className="field">Analitik
               <select value={f.analyticsLevel} onChange={(e) => setF({ ...f, analyticsLevel: e.target.value })}>

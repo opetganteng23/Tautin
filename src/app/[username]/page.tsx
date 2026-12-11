@@ -4,9 +4,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getDb } from "@/lib/db";
 import { effectivePlan } from "@/lib/plans";
-import { ensureProfile, resolveTheme } from "@/lib/profile";
+import { resolveTheme } from "@/lib/profile";
 import PageViewBeacon from "../PageViewBeacon";
-import type { LinkDoc, User } from "@/lib/types";
+import type { LinkDoc, Profile, User } from "@/lib/types";
 import "./profile.css";
 
 // Halaman publik: SSR + cache. Dibuang otomatis saat pemilik mengubah profil/link/paket.
@@ -21,19 +21,20 @@ const FONTS = {
 
 async function load(username: string) {
   const db = await getDb();
-  const user = await db.collection<User>("users").findOne({ username: username.toLowerCase(), status: "active" });
+  const profile = await db.collection<Profile>("profiles").findOne({ username: username.toLowerCase(), disabledByPlan: { $ne: true } });
+  if (!profile) return null;
+  const user = await db.collection<User>("users").findOne({ _id: profile.userId, status: "active" });
   if (!user) return null;
-  const profile = await ensureProfile(user);
   const { plan } = await effectivePlan(user);
   const { config } = await resolveTheme(profile, plan);
-  const links = await db.collection<LinkDoc>("links").find({ userId: user._id, isActive: true, disabledByPlan: { $ne: true } }).sort({ order: 1 }).toArray();
+  const links = await db.collection<LinkDoc>("links").find({ profileId: profile._id, isActive: true, disabledByPlan: { $ne: true } }).sort({ order: 1 }).toArray();
   return { user, profile, plan, config, links };
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ username: string }> }): Promise<Metadata> {
   const d = await load((await params).username);
   if (!d) return { title: "Tidak ditemukan · Tautin" };
-  const title = `${d.profile.displayName} (@${d.user.username}) · Tautin`;
+  const title = `${d.profile.displayName} (@${d.profile.username}) · Tautin`;
   return {
     title,
     description: d.profile.bio || `Semua tautan ${d.profile.displayName} di satu tempat.`,
@@ -44,7 +45,7 @@ export async function generateMetadata({ params }: { params: Promise<{ username:
 export default async function PublicProfile({ params }: { params: Promise<{ username: string }> }) {
   const d = await load((await params).username);
   if (!d) notFound();
-  const { user, profile, plan, config: c, links } = d;
+  const { profile, plan, config: c, links } = d;
   const style = {
     "--bg1": c.bg1, "--bg2": c.bg2, "--tx": c.text, "--bb": c.buttonBg, "--bt": c.buttonText,
     "--br": `${c.buttonRadius}px`, fontFamily: FONTS[c.font],
@@ -65,7 +66,7 @@ export default async function PublicProfile({ params }: { params: Promise<{ user
           <div className="pub-avatar pub-initial" aria-hidden>{profile.displayName.slice(0, 1).toUpperCase()}</div>
         )}
         <h1>{profile.displayName}</h1>
-        <p className="pub-user">@{user.username}</p>
+        <p className="pub-user">@{profile.username}</p>
         {profile.bio && <p className="pub-bio">{profile.bio}</p>}
 
         <ul className="pub-links">
@@ -85,7 +86,7 @@ export default async function PublicProfile({ params }: { params: Promise<{ user
 
         <footer className="pub-foot">
           {!plan.removeBranding && <Link href="/">Dibuat dengan <b>Tautin</b></Link>}
-          <Link href={`/report?u=${user.username}`}>Laporkan</Link>
+          <Link href={`/report?u=${profile.username}`}>Laporkan</Link>
         </footer>
       </div>
       <PageViewBeacon profileId={profile._id.toString()} />

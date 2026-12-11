@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getDb } from "./db";
 import { themeAllowed } from "./plans";
-import type { Plan, Profile, Theme, ThemeConfig, User } from "./types";
+import type { Plan, Profile, Theme, ThemeConfig } from "./types";
 
 const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
 
@@ -24,15 +24,6 @@ const FALLBACK: ThemeConfig = {
   buttonRadius: 16, buttonStyle: "3d", font: "poppins", tilt: false,
 };
 
-export async function ensureProfile(user: Pick<User, "_id" | "username">): Promise<Profile> {
-  const db = await getDb();
-  await db.collection("profiles").updateOne(
-    { userId: user._id },
-    { $setOnInsert: { userId: user._id, displayName: user.username, bio: "", avatarUrl: "", themeId: null, themeOverrides: {}, customDomain: null } },
-    { upsert: true }
-  );
-  return (await db.collection<Profile>("profiles").findOne({ userId: user._id }))!;
-}
 
 /** Tema aktif profil: tema pilihan bila paket mengizinkan, kalau tidak tema gratis pertama; lalu timpa dengan override. */
 export async function resolveTheme(profile: Pick<Profile, "themeId" | "themeOverrides">, plan: Plan) {

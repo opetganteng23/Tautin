@@ -7,23 +7,38 @@ const TABS: [Tab, string][] = [["links", "Link"], ["profile", "Profil & Tema"], 
 
 type Flash = (text: string, err?: boolean) => void;
 
+interface TreeItem { id: string; username: string; displayName: string; isPrimary: boolean; disabledByPlan: boolean }
+interface TreesData { maxTrees: number; planName: string; trees: TreeItem[] }
+const TREE_KEY = "tautin-tree";
+
 export default function DashboardApp({ username }: { username: string }) {
   const [tab, setTab] = useState<Tab>("links");
   const { msg, flash } = useFlash();
+  const trees = useLoad<TreesData>("/api/trees");
+  const [treeId, setTreeId] = useState<string | null>(null);
+  const list = trees.data?.trees ?? [];
+  const tree = list.find((t) => t.id === treeId) ?? list[0];
+
+  // Ingat tree terakhir yang dipilih.
+  useEffect(() => { if (!treeId && list.length) { const s = localStorage.getItem(TREE_KEY); setTreeId(list.some((t) => t.id === s) ? s : list[0].id); } }, [list, treeId]);
+  const pick = (id: string) => { setTreeId(id); localStorage.setItem(TREE_KEY, id); };
+
   return (
     <main className="wide">
       <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
         <h1 style={{ margin: 0 }}>Halo, @{username}</h1>
-        <a className="btn alt" style={{ padding: "8px 14px" }} href={`/${username}`} target="_blank" rel="noreferrer">Lihat halaman saya ↗</a>
+        {tree && <a className="btn alt" style={{ padding: "8px 14px" }} href={`/${tree.username}`} target="_blank" rel="noreferrer">Lihat @{tree.username} ↗</a>}
       </div>
+      {trees.data && tree && <TreeBar data={trees.data} current={tree} onPick={pick} reload={trees.reload} flash={flash} />}
       <div className="tabs" role="tablist">
         {TABS.map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>
         ))}
       </div>
-      {tab === "links" && <LinksTab flash={flash} />}
-      {tab === "profile" && <ProfileTab flash={flash} username={username} />}
-      {tab === "analytics" && <AnalyticsTab />}
+      {!tree && <p className="hint">Memuat…</p>}
+      {tree && tab === "links" && <LinksTab key={tree.id} flash={flash} tree={tree.id} />}
+      {tree && tab === "profile" && <ProfileTab key={tree.id} flash={flash} username={tree.username} tree={tree.id} onSaved={trees.reload} />}
+      {tree && tab === "analytics" && <AnalyticsTab key={tree.id} tree={tree.id} />}
       {tab === "plan" && <PlanTab flash={flash} />}
       {tab === "account" && <AccountTab flash={flash} />}
       {msg && <div className={`toast${msg.err ? " err" : ""}`} role="status">{msg.text}</div>}
@@ -31,12 +46,61 @@ export default function DashboardApp({ username }: { username: string }) {
   );
 }
 
+/* ------------------------------ Tree ------------------------------ */
+function TreeBar({ data, current, onPick, reload, flash }: { data: TreesData; current: TreeItem; onPick: (id: string) => void; reload: () => Promise<void>; flash: Flash }) {
+  const [adding, setAdding] = useState(false);
+  const [f, setF] = useState({ username: "", displayName: "" });
+  const full = data.trees.length >= data.maxTrees;
+
+  async function create(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const r = await api<{ id: string }>("/api/trees", "POST", f);
+      setAdding(false); setF({ username: "", displayName: "" });
+      await reload(); onPick(r.id); flash("Tree dibuat");
+    } catch (err) { flash((err as Error).message, true); }
+  }
+  async function remove() {
+    if (!confirm(`Hapus tree @${current.username} beserta semua link-nya? Tindakan ini tidak bisa dibatalkan.`)) return;
+    try {
+      await api(`/api/trees?id=${current.id}`, "DELETE");
+      await reload(); onPick(data.trees.find((t) => t.isPrimary)?.id ?? data.trees[0].id); flash("Tree dihapus");
+    } catch (err) { flash((err as Error).message, true); }
+  }
+
+  return (
+    <div className="card2 treebar">
+      <div className="row">
+        <label className="field" style={{ flex: 1, minWidth: 200 }}>Tree yang diedit
+          <select value={current.id} onChange={(e) => onPick(e.target.value)}>
+            {data.trees.map((t) => <option key={t.id} value={t.id}>@{t.username}{t.isPrimary ? " (utama)" : ""}{t.disabledByPlan ? " (nonaktif)" : ""}</option>)}
+          </select>
+        </label>
+        <small className="hint">{data.trees.length} / {data.maxTrees} tree</small>
+        <button type="button" className="sm" disabled={full} title={full ? `Batas tree paket ${data.planName} tercapai` : ""} onClick={() => setAdding(!adding)}>+ Tree baru</button>
+        {!current.isPrimary && <button type="button" className="sm danger" onClick={remove}>Hapus tree</button>}
+      </div>
+      {current.disabledByPlan && <p className="hint">Tree ini nonaktif karena melebihi batas paket {data.planName}. Halamannya tidak tampil sampai paket di-upgrade atau tree lain dihapus. Datanya tetap tersimpan.</p>}
+      {full && data.maxTrees === 1 && <p className="hint">Paket {data.planName} hanya 1 tree. Upgrade di tab Langganan untuk membuat lebih banyak halaman.</p>}
+      {adding && (
+        <form className="row" onSubmit={create} style={{ marginTop: 10 }}>
+          <input className="grow" placeholder="username (mis. ailo_lab)" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value.toLowerCase() })} required pattern="[a-z0-9_.]{3,30}" title="3-30 karakter: huruf kecil, angka, _ atau ." />
+          <input className="grow" placeholder="Nama tampilan (opsional)" value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} maxLength={60} />
+          <button className="sm">Buat</button>
+          <button type="button" className="sm ghost" onClick={() => setAdding(false)}>Batal</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
 /* ------------------------------ Link ------------------------------ */
 interface LinkItem { id: string; type: "link" | "header" | "social"; title: string; url: string; isActive: boolean; clickCount: number; disabledByPlan: boolean }
 interface LinksData { maxLinks: number; used: number; links: LinkItem[] }
 
-function LinksTab({ flash }: { flash: Flash }) {
-  const { data, reload, setData } = useLoad<LinksData>("/api/links");
+function LinksTab({ flash, tree }: { flash: Flash; tree: string }) {
+  const q = `?tree=${tree}`;
+  const { data, reload, setData } = useLoad<LinksData>(`/api/links${q}`);
   const [form, setForm] = useState({ type: "link", title: "", url: "" });
   const [editing, setEditing] = useState<string | null>(null);
   const [edit, setEdit] = useState({ title: "", url: "" });
@@ -48,14 +112,14 @@ function LinksTab({ flash }: { flash: Flash }) {
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
-    await run(async () => { await api("/api/links", "POST", form); setForm({ ...form, title: "", url: "" }); }, "Link ditambahkan");
+    await run(async () => { await api(`/api/links${q}`, "POST", form); setForm({ ...form, title: "", url: "" }); }, "Link ditambahkan");
   }
 
   async function reorder(ids: string[]) {
     if (!data) return;
     const byId = new Map(data.links.map((l) => [l.id, l]));
     setData({ ...data, links: ids.map((i) => byId.get(i)!).filter(Boolean) });
-    await run(() => api("/api/links/reorder", "POST", { ids }));
+    await run(() => api(`/api/links/reorder${q}`, "POST", { ids }));
   }
   const move = (i: number, d: number) => {
     if (!data) return;
@@ -76,7 +140,7 @@ function LinksTab({ flash }: { flash: Flash }) {
   if (!data) return <p className="hint">Memuat…</p>;
   return (
     <>
-      <p className="hint">Link aktif: <b>{data.used}</b> / {data.maxLinks}. Seret ☰ atau pakai panah untuk mengurutkan.</p>
+      <p className="hint">Link aktif di tree ini: <b>{data.used}</b> / {data.maxLinks}. Seret ☰ atau pakai panah untuk mengurutkan.</p>
       <form onSubmit={add} className="card2" style={{ marginBottom: 14 }}>
         <div className="row">
           <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })} style={{ width: 130 }} aria-label="Jenis">
@@ -134,8 +198,8 @@ interface ProfileData {
   themes: { id: string; name: string; isPremium: boolean; locked: boolean; config: Cfg }[];
 }
 
-function ProfileTab({ flash, username }: { flash: Flash; username: string }) {
-  const { data, reload } = useLoad<ProfileData>("/api/profile");
+function ProfileTab({ flash, username, tree, onSaved }: { flash: Flash; username: string; tree: string; onSaved: () => Promise<void> }) {
+  const { data, reload } = useLoad<ProfileData>(`/api/profile?tree=${tree}`);
   const [f, setF] = useState<{ displayName: string; bio: string; avatarUrl: string; themeId: string | null; overrides: Partial<Cfg> } | null>(null);
   useEffect(() => { if (data && !f) setF({ displayName: data.displayName, bio: data.bio, avatarUrl: data.avatarUrl, themeId: data.themeId, overrides: data.overrides }); }, [data, f]);
   if (!data || !f) return <p className="hint">Memuat…</p>;
@@ -147,9 +211,10 @@ function ProfileTab({ flash, username }: { flash: Flash; username: string }) {
   async function save(e: React.FormEvent) {
     e.preventDefault();
     try {
-      await api("/api/profile", "PUT", { displayName: f!.displayName, bio: f!.bio, avatarUrl: f!.avatarUrl, themeId: f!.themeId, themeOverrides: f!.overrides });
+      await api(`/api/profile?tree=${tree}`, "PUT", { displayName: f!.displayName, bio: f!.bio, avatarUrl: f!.avatarUrl, themeId: f!.themeId, themeOverrides: f!.overrides });
       flash("Profil disimpan");
       await reload();
+      await onSaved();
     } catch (err) { flash((err as Error).message, true); }
   }
 
@@ -206,8 +271,8 @@ interface AnalyticsData {
   referrers?: Stat[]; devices?: Stat[]; countries?: Stat[];
 }
 
-function AnalyticsTab() {
-  const { data } = useLoad<AnalyticsData>("/api/analytics");
+function AnalyticsTab({ tree }: { tree: string }) {
+  const { data } = useLoad<AnalyticsData>(`/api/analytics?tree=${tree}`);
   if (!data) return <p className="hint">Memuat…</p>;
   return (
     <>
@@ -265,7 +330,7 @@ function Chart({ series }: { series: { date: string; views: number; clicks: numb
 }
 
 /* ---------------------------- Langganan ---------------------------- */
-interface PlanPub { id: string; name: string; priceMonthly: number; priceYearly: number; maxLinks: number; analyticsLevel: string; removeBranding: boolean; trialDays: number; isFree: boolean; allThemes: boolean }
+interface PlanPub { id: string; name: string; priceMonthly: number; priceYearly: number; maxLinks: number; maxTrees: number; analyticsLevel: string; removeBranding: boolean; trialDays: number; isFree: boolean; allThemes: boolean }
 interface SubData {
   user: { email: string; emailVerified: boolean; trialUsed: boolean }; plan: PlanPub; state: "free" | "active" | "grace" | "freemode";
   expiresAt: string | null; graceDays: number; freeMode: boolean; paymentsEnabled: boolean; plans: PlanPub[];
@@ -336,7 +401,8 @@ function PlanTab({ flash }: { flash: Flash }) {
               <h2>{p.name}</h2>
               <p className="price">{idr(price)}<small> / {period === "yearly" ? "tahun" : "bulan"}</small></p>
               <ul className="feat">
-                <li>Sampai {p.maxLinks} link aktif</li>
+                <li>{p.maxTrees > 1 ? `Sampai ${p.maxTrees} halaman (tree)` : "1 halaman (tree)"}</li>
+                <li>Sampai {p.maxLinks} link aktif per tree</li>
                 <li>Analitik: {p.analyticsLevel === "full" ? "lengkap" : p.analyticsLevel === "basic" ? "7 & 30 hari" : "total klik"}</li>
                 <li>{p.allThemes ? "Semua tema 3D premium" : "Tema dasar"}</li>
                 {p.removeBranding && <li>Tanpa label Tautin</li>}

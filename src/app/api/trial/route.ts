@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { applyPlanLimits, effectivePlan } from "@/lib/plans";
 import { bad, oid, unauthorized } from "@/lib/api";
 import type { Plan, User } from "@/lib/types";
+import { revalidateTrees } from "@/lib/trees";
 
 /** Trial paket berbayar: sekali per akun, durasi dari plan.trialDays. */
 export async function POST(req: Request) {
@@ -27,6 +27,6 @@ export async function POST(req: Request) {
   );
   if (!claimed) return bad("Trial sudah pernah dipakai", 403);
   await applyPlanLimits(u._id);
-  revalidatePath(`/${u.username}`);
+  await revalidateTrees(u._id);
   return NextResponse.json({ ok: true });
 }

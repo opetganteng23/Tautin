@@ -3,7 +3,7 @@ import { getDb } from "@/lib/db";
 import { recordEvent } from "@/lib/analytics";
 import { isBlockedHost } from "@/lib/urlcheck";
 import { oid } from "@/lib/api";
-import type { LinkDoc, User } from "@/lib/types";
+import type { LinkDoc, Profile, User } from "@/lib/types";
 
 const gone = (msg: string, status: number) => new NextResponse(msg, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
 
@@ -16,13 +16,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ linkId: 
   if (!link || !link.isActive || !link.url) return gone("Link tidak ditemukan atau dinonaktifkan", 404);
   const user = await db.collection<User>("users").findOne({ _id: link.userId }, { projection: { status: 1 } });
   if (!user || user.status !== "active") return gone("Link tidak tersedia", 410);
+  const tree = await db.collection<Profile>("profiles").findOne({ _id: link.profileId }, { projection: { disabledByPlan: 1 } });
+  if (!tree || tree.disabledByPlan) return gone("Link tidak tersedia", 410);
   let host = "";
   try { host = new URL(link.url).hostname; } catch { return gone("Link tidak valid", 410); }
   if (await isBlockedHost(host)) return gone("Tujuan link ini telah diblokir", 410);
 
   try {
-    const profile = await db.collection("profiles").findOne({ userId: link.userId }, { projection: { _id: 1 } });
-    if (profile && (await recordEvent("click", profile._id, req, link._id))) {
+    if (await recordEvent("click", link.profileId, req, link._id)) {
       await db.collection("links").updateOne({ _id: link._id }, { $inc: { clickCount: 1 } });
     }
   } catch (e) {

@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/db";
 import { applyPlanLimits, getSettings } from "@/lib/plans";
 import { sendExpiryReminder } from "@/lib/emails";
 import { dayKey } from "@/lib/analytics";
 import { env } from "@/lib/env";
 import type { Plan, User } from "@/lib/types";
+import { revalidateTrees } from "@/lib/trees";
 
 const DAY = 86400000;
 
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   for (const u of expired) {
     await users.updateOne({ _id: u._id }, { $set: { planId: null, planExpiresAt: null } });
     await applyPlanLimits(u._id);
-    revalidatePath(`/${u.username}`);
+    await revalidateTrees(u._id);
   }
 
   // 2) pengingat

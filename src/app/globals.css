@@ -298,8 +298,8 @@ button.danger { background: #d64545; }
 .stat { padding: 14px; border-radius: 16px; background: var(--input-bg); border: 1px solid var(--input-border); }
 .stat b { display: block; font-size: 1.5rem; color: var(--primary); }
 .stat span { font-size: 0.8rem; color: var(--muted); }
-.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--input-bg); border: 1px solid var(--input-border); }
+.list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.item { min-width: 0; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--input-bg); border: 1px solid var(--input-border); }
 .item.off { opacity: 0.55; }
 .item.drag { outline: 2px dashed var(--primary); }
 .item .info { flex: 1; min-width: 0; }
@@ -325,3 +325,4 @@ button.danger { background: #d64545; }
 h2.sec { margin: 18px 0 8px; font-size: 1rem; color: var(--primary); }
 .hint { font-size: 0.82rem; color: var(--muted); margin: 6px 0; }
 @media (max-width: 560px) { .item { flex-wrap: wrap; } .tabs button { min-width: 70px; padding: 8px 8px; font-size: 0.8rem; } }
+.treebar { margin-bottom: 14px; }

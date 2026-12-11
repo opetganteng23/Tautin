@@ -1,8 +1,8 @@
-import { revalidatePath } from "next/cache";
 import { getDb } from "./db";
 import { applyPlanLimits, extendFrom } from "./plans";
 import { fetchStatus } from "./midtrans";
 import type { Order, User } from "./types";
+import { revalidateTrees } from "./trees";
 
 /**
  * Sinkronkan satu order dengan status Midtrans. IDEMPOTEN: aktivasi paket hanya
@@ -30,7 +30,7 @@ export async function settleOrder(midtransOrderId: string) {
         const sameActive = u.planId?.equals(order.planId) ? u.planExpiresAt : null;
         await users.updateOne({ _id: u._id }, { $set: { planId: order.planId, planExpiresAt: extendFrom(sameActive, order.period) } });
         await applyPlanLimits(u._id);
-        revalidatePath(`/${u.username}`);
+        await revalidateTrees(u._id);
       }
     }
   } else if (ts === "expire" || ts === "cancel" || ts === "deny") {
